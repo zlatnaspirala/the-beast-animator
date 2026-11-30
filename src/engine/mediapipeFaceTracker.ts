@@ -116,7 +116,11 @@ const _m4 = new THREE.Matrix4();
 export function extractFaceRigOutput(
   result: FaceLandmarkerResult,
   mirrorX: boolean,
-): { headQuat: THREE.Quaternion; blendshapes: FacialBlendshapeMap } | null {
+): {
+  headQuat: THREE.Quaternion;
+  blendshapes: FacialBlendshapeMap;
+  rawBlendshapes: FacialBlendshapeMap;
+} | null {
   if (!result.faceLandmarks || result.faceLandmarks.length === 0) {
     return null;
   }
@@ -152,6 +156,7 @@ export function extractFaceRigOutput(
   }
 
   const blendshapes: FacialBlendshapeMap = {};
+  const rawBlendshapes: FacialBlendshapeMap = {};
   const cats = result.faceBlendshapes?.[0]?.categories;
   if (cats) {
     for (const c of cats) {
@@ -159,8 +164,9 @@ export function extractFaceRigOutput(
         ? swapLeftRightName(c.categoryName)
         : c.categoryName;
       if (BLENDSHAPE_SET.has(targetName)) {
-        // Boost subtle facial expressions slightly for crisp readability on stylized rig
         const key = targetName as FacialBlendshapeName;
+        rawBlendshapes[key] = THREE.MathUtils.clamp(c.score, 0, 1);
+        // Boost subtle facial expressions slightly for crisp readability on stylized rig
         let score = c.score;
         if (key.startsWith('eyeBlink')) {
           score = THREE.MathUtils.clamp((score - 0.12) / 0.55, 0, 1);
@@ -175,7 +181,7 @@ export function extractFaceRigOutput(
     }
   }
 
-  return { headQuat, blendshapes };
+  return { headQuat, blendshapes, rawBlendshapes };
 }
 
 export function drawFace2DOverlay(

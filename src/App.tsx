@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { BottomDock } from './components/BottomDock';
 import { BvhInspectorOverlay } from './components/BvhInspectorOverlay';
+import { FaceBlendshapesOverlay } from './components/FaceBlendshapesOverlay';
 import {
   InputMonitor,
   type CameraDeviceInfo,
@@ -54,6 +55,7 @@ import { useOnlineStatus } from './hooks/usePWAInstall';
 import type {
   AnimationTakeClip,
   DemoMotionId,
+  FacialBlendshapeMap,
   MotionSourceMode,
   PoseFrame,
   RecordOptions,
@@ -139,6 +141,10 @@ export default function App() {
   const [cacheVersion, setCacheVersion] = useState<string>(() =>
     getAppCacheVersionLabel(),
   );
+  const [liveFaceDebug, setLiveFaceDebug] = useState<{
+    mapped: FacialBlendshapeMap;
+    raw?: FacialBlendshapeMap;
+  }>({ mapped: {} });
   const isOnline = useOnlineStatus();
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -187,6 +193,7 @@ export default function App() {
   const playbackTimeRef = useRef(0);
   const lastVideoTimeRef = useRef(-1);
   const lastHudSyncMsRef = useRef(0);
+  const lastFaceHudSyncMsRef = useRef(0);
   const fpsCounterRef = useRef({ frames: 0, lastMs: performance.now() });
 
   const showNotice = useCallback((msg: string) => {
@@ -1021,6 +1028,12 @@ export default function App() {
             alpha,
           );
         }
+        if (curMode === 'face' && nowMs - lastFaceHudSyncMsRef.current > 50) {
+          lastFaceHudSyncMsRef.current = nowMs;
+          setLiveFaceDebug({
+            mapped: frames[idx].faceBlendshapes ?? {},
+          });
+        }
         lastAppliedFrameRef.current = frames[idx];
 
         if (nowMs - lastHudSyncMsRef.current > 80) {
@@ -1125,28 +1138,37 @@ export default function App() {
                 rawJawOpenScore,
               );
 
-              if (isRecordingRef.current) {
-                const extracted = extractFaceRigOutput(
-                  res,
-                  curSettings.mirrorCamera,
+              const extracted = extractFaceRigOutput(
+                res,
+                curSettings.mirrorCamera,
+              );
+              if (extracted) {
+                const filteredShapes = faceFilterRef.current.filter(
+                  extracted.blendshapes,
+                  nowMs / 1000,
+                  curSettings.smoothing,
                 );
-                if (extracted) {
-                  const filteredShapes = faceFilterRef.current.filter(
-                    extracted.blendshapes,
-                    nowMs / 1000,
-                    curSettings.smoothing,
-                  );
-                  if (
-                    !faceHeadQuatInitializedRef.current ||
-                    curSettings.smoothing <= 0.01
-                  ) {
-                    faceHeadQuatRef.current.copy(extracted.headQuat);
-                    faceHeadQuatInitializedRef.current = true;
-                  } else {
-                    const slerpRate = 28 - curSettings.smoothing * 22;
-                    const alpha = 1 - Math.exp(-deltaSec * slerpRate);
-                    faceHeadQuatRef.current.slerp(extracted.headQuat, alpha);
-                  }
+                if (
+                  !faceHeadQuatInitializedRef.current ||
+                  curSettings.smoothing <= 0.01
+                ) {
+                  faceHeadQuatRef.current.copy(extracted.headQuat);
+                  faceHeadQuatInitializedRef.current = true;
+                } else {
+                  const slerpRate = 28 - curSettings.smoothing * 22;
+                  const alpha = 1 - Math.exp(-deltaSec * slerpRate);
+                  faceHeadQuatRef.current.slerp(extracted.headQuat, alpha);
+                }
+
+                if (nowMs - lastFaceHudSyncMsRef.current > 50) {
+                  lastFaceHudSyncMsRef.current = nowMs;
+                  setLiveFaceDebug({
+                    mapped: { ...filteredShapes },
+                    raw: { ...extracted.rawBlendshapes },
+                  });
+                }
+
+                if (isRecordingRef.current) {
                   const frame = retargetFaceToPoseFrame(
                     faceHeadQuatRef.current,
                     filteredShapes,
@@ -1181,13 +1203,19 @@ export default function App() {
           }
           faceMesh3DRef.current?.updateSyntheticDemo(labTimeRef.current);
 
+          const demo = generateSyntheticFaceDemo(labTimeRef.current);
+          const filteredShapes = faceFilterRef.current.filter(
+            demo.blendshapes,
+            nowMs / 1000,
+            curSettings.smoothing,
+          );
+
+          if (nowMs - lastFaceHudSyncMsRef.current > 50) {
+            lastFaceHudSyncMsRef.current = nowMs;
+            setLiveFaceDebug({ mapped: { ...filteredShapes } });
+          }
+
           if (isRecordingRef.current) {
-            const demo = generateSyntheticFaceDemo(labTimeRef.current);
-            const filteredShapes = faceFilterRef.current.filter(
-              demo.blendshapes,
-              nowMs / 1000,
-              curSettings.smoothing,
-            );
             const frame = retargetFaceToPoseFrame(
               demo.headQuat,
               filteredShapes,
@@ -1362,6 +1390,20 @@ export default function App() {
           fpsEstimate={fpsEstimate}
           mirrorCamera={settings.mirrorCamera}
         />
+
+        {mode === 'face' && (
+          <FaceBlendshapesOverlay
+            blendshapes={liveFaceDebug.mapped}
+            rawBlendshapes={liveFaceDebug.raw}
+            sourceLabel={
+              isPlayingTake && recordedFrames.length > 1
+                ? 'Take Playback'
+                : cameraActive
+                  ? 'Live ARKit'
+                  : 'Demo Cycle'
+            }
+          />
+        )}
 
         {mode === 'bvh' && (
           <BvhInspectorOverlay
