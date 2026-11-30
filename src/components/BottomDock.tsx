@@ -11,6 +11,7 @@ import {
   Pause,
   Play,
   Plus,
+  RefreshCw,
   RotateCcw,
   Square,
   Trash2,
@@ -63,7 +64,10 @@ interface BottomDockProps {
   onUpdateSettings: (patch: Partial<RetargetSettings>) => void;
   customRigLabel: string | null;
   onUploadMixamoGlb: (file: File) => void;
+  onUploadBvh: (file: File) => void;
   onResetDefaultRig: () => void;
+  cacheVersion: string;
+  onIncreaseCacheVersion: () => void;
   cameraPreset: CameraPreset;
   onSelectCameraPreset: (preset: CameraPreset) => void;
   onExportBvh: () => void;
@@ -115,7 +119,10 @@ export function BottomDock({
   onUpdateSettings,
   customRigLabel,
   onUploadMixamoGlb,
+  onUploadBvh,
   onResetDefaultRig,
+  cacheVersion,
+  onIncreaseCacheVersion,
   cameraPreset,
   onSelectCameraPreset,
   onExportBvh,
@@ -127,6 +134,7 @@ export function BottomDock({
   const [activeTab, setActiveTab] = useState<'capture' | 'clips' | 'rig'>('capture');
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const glbInputRef = useRef<HTMLInputElement | null>(null);
+  const bvhInputRef = useRef<HTMLInputElement | null>(null);
 
   const hasTake = recordedCount > 1;
   const includedClipsCount = savedClips.filter(
@@ -167,6 +175,17 @@ export function BottomDock({
 
       {/* Main Dock Container */}
       <div className="bg-[#12161F]/95 border border-[#232A38] rounded-xl shadow-2xl p-2.5 sm:p-3.5 flex flex-col gap-2 sm:gap-2.5">
+        <input
+          ref={bvhInputRef}
+          type="file"
+          accept=".bvh"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) onUploadBvh(file);
+            e.target.value = '';
+          }}
+        />
         {/* Dock Header Row: Sub-tabs + Camera Views + Direct Exports */}
         <div className="flex items-center justify-between gap-2 sm:gap-3 border-b border-[#1E2430] pb-2 sm:pb-2.5 overflow-x-auto scrollbar-none">
           {/* Segmented Tab Switcher */}
@@ -387,23 +406,33 @@ export function BottomDock({
                 )}
 
                 {mode === 'bvh' && (
-                  <button
-                    type="button"
-                    onClick={onToggleBvhPlay}
-                    className="px-3.5 py-2 text-xs font-medium rounded-lg bg-[#181D27] border border-[#283040] text-[#E2E8F0] hover:text-amber-300 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    {bvhPlaying ? (
-                      <>
-                        <Pause className="w-3.5 h-3.5" />
-                        <span>Pause BVH</span>
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-3.5 h-3.5" />
-                        <span>Play BVH</span>
-                      </>
-                    )}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={onToggleBvhPlay}
+                      className="px-3.5 py-2 text-xs font-medium rounded-lg bg-[#181D27] border border-[#283040] text-[#E2E8F0] hover:text-amber-300 flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {bvhPlaying ? (
+                        <>
+                          <Pause className="w-3.5 h-3.5" />
+                          <span>Pause BVH</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-3.5 h-3.5" />
+                          <span>Play BVH</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => bvhInputRef.current?.click()}
+                      className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-[#1F2633] text-[#F3F5F8] hover:bg-[#2A3344] border border-[#2C3547] flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Load .BVH</span>
+                    </button>
+                  </>
                 )}
               </div>
 
@@ -835,8 +864,8 @@ export function BottomDock({
               </button>
             </div>
 
-            {/* Custom Mixamo GLB Character Loader */}
-            <div className="flex items-center gap-1.5">
+            {/* Custom Mixamo GLB Character & BVH Animation Loaders */}
+            <div className="flex items-center gap-1.5 flex-wrap">
               <input
                 ref={glbInputRef}
                 type="file"
@@ -870,6 +899,26 @@ export function BottomDock({
                   <RotateCcw className="w-3 h-3" />
                 </button>
               )}
+
+              <button
+                type="button"
+                onClick={() => bvhInputRef.current?.click()}
+                title="Import a .BVH motion file onto the active Mixamo rig"
+                className="px-2.5 py-1 text-xs font-medium rounded-md bg-[#181D27] border border-[#2C3547] text-[#E2E8F0] hover:border-amber-500/60 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <Upload className="w-3 h-3 text-amber-400" />
+                <span>Load BVH</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onIncreaseCacheVersion}
+                title="Increase app cache version & purge old cached bundles"
+                className="px-2.5 py-1 text-xs font-medium rounded-md bg-[#181D27] border border-[#2C3547] text-[#E2E8F0] hover:border-amber-500/60 flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3 text-amber-400" />
+                <span>Cache {cacheVersion} ↑</span>
+              </button>
             </div>
           </div>
         )}

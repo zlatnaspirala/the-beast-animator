@@ -9,7 +9,13 @@ import {
 } from './components/InputMonitor';
 import { TopBar } from './components/TopBar';
 import { Viewport3D, type CameraPreset } from './components/Viewport3D';
+import {
+  getAppCacheVersionLabel,
+  increaseAppCacheVersion,
+  registerAppCacheWorker,
+} from './engine/appCacheManager';
 import { downloadTextFile, generateBVHString } from './engine/bvhExporter';
+import { parseBvhToPoseFrames } from './engine/bvhImporter';
 import { generateDemoLandmarks } from './engine/demoMotions';
 import {
   exportFaceMeshGLB,
@@ -44,6 +50,7 @@ import {
   retargetFaceToPoseFrame,
   retargetLandmarksToPoseFrame,
 } from './engine/poseRetargeter';
+import { useOnlineStatus } from './hooks/usePWAInstall';
 import type {
   AnimationTakeClip,
   DemoMotionId,
@@ -129,6 +136,10 @@ export default function App() {
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [cacheVersion, setCacheVersion] = useState<string>(() =>
+    getAppCacheVersionLabel(),
+  );
+  const isOnline = useOnlineStatus();
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -189,6 +200,26 @@ export default function App() {
   useEffect(() => {
     renameMixamoRigBones(rig, settings.namingScheme);
   }, [rig, settings.namingScheme]);
+
+  // Listen for Service Worker cache version updates
+  useEffect(() => {
+    void registerAppCacheWorker((info) => {
+      setCacheVersion(info.version);
+    });
+  }, []);
+
+  // Notify offline fallback cleanly when network connectivity drops
+  const prevOnlineRef = useRef(isOnline);
+  useEffect(() => {
+    if (prevOnlineRef.current !== isOnline) {
+      prevOnlineRef.current = isOnline;
+      showNotice(
+        isOnline
+          ? 'Back online — cache sync ready.'
+          : 'Offline mode — serving cached app & model assets.',
+      );
+    }
+  }, [isOnline, showNotice]);
 
   // Keyboard shortcut 'H' to hide/show bottom dock
   useEffect(() => {
@@ -779,6 +810,65 @@ export default function App() {
     showNotice('Restored built-in Mixamo Mannequin.');
   }, [settings.namingScheme, showNotice]);
 
+  const handleUploadBvh = useCallback(
+    async (file: File) => {
+      try {
+        const bvhSource = await file.text();
+        if (!bvhSource.trim()) {
+          showNotice('Selected .BVH file is empty.');
+          return;
+        }
+        const parsed = parseBvhToPoseFrames(bvhSource, rigRef.current);
+        if (parsed.frames.length < 2) {
+          showNotice('Could not extract motion frames from that .BVH file.');
+          return;
+        }
+
+        clearCountdownTimer();
+        stopCamera();
+        isRecordingRef.current = false;
+        setIsRecording(false);
+        setRecordElapsedSec(0);
+
+        recordedFramesRef.current = parsed.frames;
+        setRecordedFrames(parsed.frames);
+        playbackTimeRef.current = 0;
+        setPlaybackFrameIdx(0);
+        setSettings((prev) => ({ ...prev, fps: parsed.fps }));
+
+        if (modeRef.current === 'face') {
+          setCameraPreset('three-quarter');
+          setCameraTrigger((n) => n + 1);
+          setMode('lab');
+        }
+        if (modeRef.current === 'bvh') {
+          setBvhPlaying(true);
+        }
+
+        applyPoseFrameToRig(parsed.frames[0], rigRef.current);
+        lastAppliedFrameRef.current = parsed.frames[0];
+        isPlayingTakeRef.current = true;
+        setIsPlayingTake(true);
+        setMpStatus('BVH Playback');
+
+        showNotice(
+          `Loaded BVH "${file.name}" (${parsed.frames.length} frames · ${parsed.rawFps} FPS · ${parsed.matchedBones} joints).`,
+        );
+      } catch {
+        showNotice('Failed to parse .BVH file.');
+      }
+    },
+    [clearCountdownTimer, showNotice, stopCamera],
+  );
+
+  const handleIncreaseCacheVersion = useCallback(async () => {
+    const { prevVersion, nextVersion } = await increaseAppCacheVersion();
+    setCacheVersion(nextVersion);
+    showNotice(
+      `Cache bumped ${prevVersion} → ${nextVersion}. Old caches purged.`,
+    );
+  }, [showNotice]);
+
   // Generate BVH text whenever recordedFrames, fps, or namingScheme updates
   const bvhText = useMemo(() => {
     if (recordedFrames.length < 2) return '';
@@ -1276,12 +1366,10 @@ export default function App() {
         {mode === 'bvh' && (
           <BvhInspectorOverlay
             bvhText={bvhText}
-            frameCount={Math.max(
-              0,
-              Math.round(recordedDuration * settings.fps) + 1,
-            )}
+            frameCount={recordedFrames.length}
             fps={settings.fps}
             namingScheme={settings.namingScheme}
+            onUploadBvh={handleUploadBvh}
             onDownloadBvh={handleExportBvh}
             onDownloadGlb={handleExportGlb}
           />
@@ -1351,7 +1439,10 @@ export default function App() {
           }
           customRigLabel={rig.isCustomModel ? rig.label : null}
           onUploadMixamoGlb={handleUploadMixamoGlb}
+          onUploadBvh={handleUploadBvh}
           onResetDefaultRig={handleResetDefaultRig}
+          cacheVersion={cacheVersion}
+          onIncreaseCacheVersion={handleIncreaseCacheVersion}
           cameraPreset={cameraPreset}
           onSelectCameraPreset={(preset) => {
             setCameraPreset(preset);

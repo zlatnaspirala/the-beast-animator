@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Check, Copy, Download } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Check, Copy, Download, Upload } from 'lucide-react';
 import type { BoneNamingScheme } from '../types/mocap';
 
 interface BvhInspectorOverlayProps {
@@ -7,6 +7,7 @@ interface BvhInspectorOverlayProps {
   frameCount: number;
   fps: number;
   namingScheme: BoneNamingScheme;
+  onUploadBvh: (file: File) => void;
   onDownloadBvh: () => void;
   onDownloadGlb: () => void;
 }
@@ -16,10 +17,12 @@ export function BvhInspectorOverlay({
   frameCount,
   fps,
   namingScheme,
+  onUploadBvh,
   onDownloadBvh,
   onDownloadGlb,
 }: BvhInspectorOverlayProps) {
   const [copied, setCopied] = useState(false);
+  const bvhInputRef = useRef<HTMLInputElement | null>(null);
 
   const lines = bvhText ? bvhText.split('\n') : [];
   const previewText =
@@ -39,8 +42,20 @@ export function BvhInspectorOverlay({
       aria-label="BVH hierarchy inspector"
       className="absolute top-4 right-4 bottom-36 w-[380px] max-w-[calc(100vw-32px)] z-10 bg-[#12161F]/95 border border-[#232A38] rounded-xl shadow-2xl flex flex-col overflow-hidden"
     >
+      <input
+        ref={bvhInputRef}
+        type="file"
+        accept=".bvh"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) onUploadBvh(file);
+          e.target.value = '';
+        }}
+      />
+
       <div className="px-4 py-3 border-b border-[#1E2430] flex items-center justify-between gap-2">
-        <div>
+        <div className="min-w-0">
           <h2 className="text-sm font-semibold text-[#F3F5F8]">
             BVH Hierarchy & Motion
           </h2>
@@ -48,24 +63,35 @@ export function BvhInspectorOverlay({
             {frameCount} Frames · {fps} FPS · 22 Mixamo Joints · {namingScheme}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleCopy}
-          disabled={!bvhText}
-          className="px-2.5 py-1.5 text-xs font-medium rounded-md bg-[#1A202C] border border-[#2A3244] text-[#D0D7E2] hover:text-amber-300 flex items-center gap-1.5 shrink-0 cursor-pointer"
-        >
-          {copied ? (
-            <>
-              <Check className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Copied</span>
-            </>
-          ) : (
-            <>
-              <Copy className="w-3.5 h-3.5" />
-              <span>Copy</span>
-            </>
-          )}
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => bvhInputRef.current?.click()}
+            title="Upload a .BVH file"
+            className="px-2.5 py-1.5 text-xs font-medium rounded-md bg-[#1A202C] border border-[#2A3244] text-[#D0D7E2] hover:border-amber-500/60 hover:text-amber-300 flex items-center gap-1.5 cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5 text-amber-400" />
+            <span>Load</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleCopy}
+            disabled={!bvhText}
+            className="px-2.5 py-1.5 text-xs font-medium rounded-md bg-[#1A202C] border border-[#2A3244] text-[#D0D7E2] hover:text-amber-300 flex items-center gap-1.5 cursor-pointer"
+          >
+            {copied ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 overflow-auto p-3 bg-[#0A0C10]">
@@ -79,8 +105,16 @@ export function BvhInspectorOverlay({
               No Motion Take Recorded
             </p>
             <p className="text-[11px] text-[#7D8799] mt-1">
-              Record a clip in Motion Lab, Live Capture, or Video Track to inspect and verify the BVH hierarchy here.
+              Record a clip or upload an existing .BVH file to inspect, preview, and convert it to Mixamo GLB.
             </p>
+            <button
+              type="button"
+              onClick={() => bvhInputRef.current?.click()}
+              className="mt-3 px-3 py-1.5 text-xs font-semibold rounded-lg bg-[#1A202C] border border-[#2B3344] text-[#E2E8F0] hover:border-amber-500/60 hover:text-amber-300 flex items-center gap-1.5 cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5 text-amber-400" />
+              <span>Upload .BVH</span>
+            </button>
           </div>
         )}
       </div>

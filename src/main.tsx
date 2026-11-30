@@ -1,5 +1,6 @@
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
+import {registerAppCacheWorker} from './engine/appCacheManager';
 import './index.css';
 
 // MediaPipe's Emscripten WASM runtime writes TensorFlow Lite INFO diagnostics
@@ -20,5 +21,9 @@ console.error = (...args: unknown[]) => {
   }
   originalConsoleError(...args);
 };
+
+if (typeof window !== 'undefined') {
+  void registerAppCacheWorker();
+}
 
 createRoot(document.getElementById('root')!).render(<App />);

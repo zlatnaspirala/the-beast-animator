@@ -1,4 +1,5 @@
 import type { MotionSourceMode } from '../types/mocap';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopBarProps {
   mode: MotionSourceMode;
@@ -67,8 +68,9 @@ export function TopBar({
         })}
       </nav>
 
-      {/* Zone 3: Primary Multi-Clip GLB Export action */}
-      <div className="flex items-center shrink-0">
+      {/* Zone 3: Install PWA & Primary Multi-Clip GLB Export action */}
+      <div className="flex items-center gap-2 shrink-0">
+        <PWAInstallButton />
         <button
           type="button"
           onClick={onExportGlb}

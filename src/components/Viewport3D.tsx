@@ -475,8 +475,20 @@ export function Viewport3D({
       const result = loader.parse(bvhText);
       const skeletonRoot = result.skeleton.bones[0];
       const holder = new THREE.Group();
-      // BVH exported in cm -> scale 0.01 to meters
-      holder.scale.setScalar(0.01);
+      skeletonRoot.updateMatrixWorld(true);
+      let minY = Infinity;
+      let maxY = -Infinity;
+      const tmpPos = new THREE.Vector3();
+      for (const bone of result.skeleton.bones) {
+        bone.getWorldPosition(tmpPos);
+        if (tmpPos.y < minY) minY = tmpPos.y;
+        if (tmpPos.y > maxY) maxY = tmpPos.y;
+      }
+      const spanY = maxY - minY;
+      // Normalize to ~1.7m preview height whether source BVH is in centimeters or meters
+      const autoScale =
+        Number.isFinite(spanY) && spanY > 10 ? 0.01 : 1.0;
+      holder.scale.setScalar(autoScale);
       holder.add(skeletonRoot);
 
       const helper = new THREE.SkeletonHelper(skeletonRoot);
@@ -485,6 +497,38 @@ export function Viewport3D({
       holder.add(helper);
 
       bvhContainer.add(holder);
+
+      const boneSafeNameMap = new Map<string, string>();
+      result.skeleton.bones.forEach((b, idx) => {
+        const safeName = `__bvh_view_${idx}`;
+        if (!boneSafeNameMap.has(b.name)) {
+          boneSafeNameMap.set(b.name, safeName);
+        }
+        b.name = boneSafeNameMap.get(b.name)!;
+      });
+      const rootRestPos = skeletonRoot.position.clone();
+      for (const tr of result.clip.tracks) {
+        if (tr.name.endsWith('.position') && tr.values.length >= 3) {
+          let sumY = 0;
+          const n = Math.floor(tr.values.length / 3);
+          for (let i = 0; i < n; i++) sumY += tr.values[i * 3 + 1];
+          const meanY = sumY / n;
+          if (Math.abs(meanY - rootRestPos.y) > spanY * 0.25) {
+            for (let i = 0; i < n; i++) {
+              tr.values[i * 3] -= rootRestPos.x;
+              tr.values[i * 3 + 1] -= rootRestPos.y;
+              tr.values[i * 3 + 2] -= rootRestPos.z;
+            }
+          }
+        }
+        const lastDot = tr.name.lastIndexOf('.');
+        if (lastDot > 0) {
+          const rawBone = tr.name.slice(0, lastDot);
+          const prop = tr.name.slice(lastDot);
+          const safeName = boneSafeNameMap.get(rawBone);
+          if (safeName) tr.name = `${safeName}${prop}`;
+        }
+      }
 
       const mixer = new THREE.AnimationMixer(skeletonRoot);
       const action = mixer.clipAction(result.clip);
